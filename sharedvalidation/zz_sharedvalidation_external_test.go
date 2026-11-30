@@ -105,6 +105,7 @@ func TestValidateEncoderArgsCanRun(t *testing.T) {
 		{name: "a pair to copy beside another plain codec with a container set", video: []string{"hevc", "h264:copy"}, ext: ".mp4"},
 
 		{name: "plain copy with a pair encoding to it", video: []string{"copy", "vp9:h264"}, ok: true},
+		{name: "plain copy with a pair encoding to it only if that saves space", video: []string{"copy", "vp9:h264?"}, ok: true},
 		{name: "plain copy with its own pair", video: []string{"copy", "h264:h264"}, ok: true},
 		{name: "a pair to copy with a pair encoding to it", video: []string{"h264:copy", "vp9:h264"}, ok: true},
 		{name: "a pair to copy when a container may choose this codec", video: []string{"h264:copy"}, ext: ".mp4", ok: true},

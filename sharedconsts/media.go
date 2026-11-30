@@ -15,6 +15,7 @@ const (
 	BPPPFMediumCompressionThreshold      = 0.08
 	AudioBPSPCHighCompressionThreshold   = 64000
 	AudioBPSPCMediumCompressionThreshold = 128000
+	TranscodeMinSaving                   = 20 // Percent a "?" codec entry's samples must shrink by.
 )
 
 // CompressionLevel defines the compression levels for a file.

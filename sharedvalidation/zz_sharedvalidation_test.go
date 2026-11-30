@@ -33,6 +33,10 @@ func TestValidateCodecsForContainer(t *testing.T) {
 		{ext: "mkv", audio: []string{"dts", "truehd"}},
 		{ext: "webm", audio: []string{"truehd"}, wantErr: `audio codec "truehd" can't go in a .webm file`, hint: ".mkv"},
 		{ext: "mp4", video: []string{"bogus"}, wantErr: `video codec "bogus" is not valid`},
+
+		// A "?" after the target is read past.
+		{ext: "webm", video: []string{"av1?", "h264:vp9 ?"}, audio: []string{"opus?"}},
+		{ext: "webm", video: []string{"vp9:h264?"}, wantErr: `video codec "h264" can't go in a .webm file`, hint: ".mp4"},
 	} {
 		err := ValidateCodecsForContainer(c.ext, c.video, c.audio)
 		switch {
@@ -525,6 +529,20 @@ func TestValidateTranscodeQuality(t *testing.T) {
 		out, err := ValidateTranscodeQuality(tt.codec, tt.in)
 		if (err != nil) != tt.wantErr || out != tt.expect {
 			t.Errorf("ValidateTranscodeQuality(%q, %q) = %q, %v; want %q, error %v", tt.codec, tt.in, out, err, tt.expect, tt.wantErr)
+		}
+	}
+}
+
+// TestValidateTranscodeMinSaving tests a minimum saving is a whole percent from 0 to 99, saved without its "%".
+func TestValidateTranscodeMinSaving(t *testing.T) {
+	for in, want := range map[string]string{"": "", " ": "", "20": "20", " 25% ": "25", "0": "0", "99": "99", "07": "7"} {
+		if got, err := ValidateTranscodeMinSaving(in); err != nil || got != want {
+			t.Errorf("ValidateTranscodeMinSaving(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"100", "-1", "abc", "2.5", "20%%", "%"} {
+		if got, err := ValidateTranscodeMinSaving(in); err == nil {
+			t.Errorf("ValidateTranscodeMinSaving(%q) = %q, want an error", in, got)
 		}
 	}
 }

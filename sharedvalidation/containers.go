@@ -99,8 +99,8 @@ func containerExt(ext string) string {
 	return ext
 }
 
-// outputCodec returns the codec a transcode entry outputs: the last of its ":"-separated parts.
+// outputCodec returns the codec a transcode entry outputs: the last of its ":"-separated parts, without a "?".
 func outputCodec(pair string) string {
 	parts := strings.Split(pair, ":")
-	return strings.TrimSpace(parts[len(parts)-1])
+	return strings.TrimSpace(strings.TrimSuffix(strings.TrimSpace(parts[len(parts)-1]), "?"))
 }

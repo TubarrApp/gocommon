@@ -60,6 +60,10 @@ func TestCheckEncoderSettings(t *testing.T) {
 		}, ok: true},
 		{name: "an audio codec entry by resolution", s: sharedmodels.EncoderSettings{AudioCodecs: []string{"[720+]:aac"}}},
 
+		// A "?" entry still encodes to its codec, so that codec's line can run.
+		{name: "line for a codec encoded to only if that saves space", s: sharedmodels.EncoderSettings{VideoArgs: []string{"av1:-crf 30"}, VideoCodecs: []string{"copy", "h264:av1?"}}, ok: true},
+		{name: "a ? on copy", s: sharedmodels.EncoderSettings{VideoCodecs: []string{"copy?"}}},
+
 		// Audio encoding options in extra FFmpeg args, whether or not audio is encoded.
 		{name: "filter in extra args", s: sharedmodels.EncoderSettings{ExtraArgs: "-af volume=0.5", AudioCodecs: []string{"aac"}}},
 		{name: "bitrate in extra args", s: sharedmodels.EncoderSettings{ExtraArgs: "-b:a 128k", AudioCodecs: []string{"dts:ac3"}}},
@@ -79,6 +83,23 @@ func TestCheckEncoderSettings(t *testing.T) {
 }
 
 // ******************************** Encoders ******************************************************************************************
+
+// asWritten returns a codec entry's target as written, with a "?" if it encodes only when that saves space.
+func asWritten(to sharedmodels.ToCodec) string {
+	if to.IfSmaller {
+		return to.Codec + "?"
+	}
+	return to.Codec
+}
+
+// targetsAsWritten returns codec entry pairs with their targets as written.
+func targetsAsWritten(pairs map[sharedmodels.FromCodec]sharedmodels.ToCodec) map[sharedmodels.FromCodec]string {
+	written := make(map[sharedmodels.FromCodec]string, len(pairs))
+	for from, to := range pairs {
+		written[from] = asWritten(to)
+	}
+	return written
+}
 
 // TestParseCodecMappings tests splitting codec entries into a plain codec and per-source pairs, in any order.
 func TestParseCodecMappings(t *testing.T) {
@@ -115,6 +136,13 @@ func TestParseCodecMappings(t *testing.T) {
 			from("av1", low, 720): "av1", from("av1", low, 1080): "av1", from("av1", low, 1440): "av1", from("av1", low, 2160): "av1", from("av1", low, 4320): "av1",
 		}, true},
 
+		// A "?" after the target, on any entry that encodes.
+		{[]string{"vp8:av1", "mpeg2video:av1", "av1?"}, "av1?", map[sharedmodels.FromCodec]string{from("vp8", "", 0): "av1", from("mpeg2", "", 0): "av1"}, true},
+		{[]string{"h264:av1 ?", "lc_h264[2160]:hevc?"}, "", map[sharedmodels.FromCodec]string{from("h264", "", 0): "av1?", from("h264", low, 2160): "hevc?"}, true},
+		{[]string{"[2160+]:av1?", "av1:av1?"}, "", map[sharedmodels.FromCodec]string{from("", "", 2160): "av1?", from("", "", 4320): "av1?", from("av1", "", 0): "av1?"}, true},
+		{[]string{"av1?", "libsvtav1?"}, "av1?", map[sharedmodels.FromCodec]string{}, true},
+		{[]string{" ", "vp9:h264"}, "", map[sharedmodels.FromCodec]string{from("vp9", "", 0): "h264"}, true},
+
 		// Fail states.
 		{[]string{"av1[720+]"}, "", nil, false},
 		{[]string{"[720+]"}, "", nil, false},
@@ -132,6 +160,23 @@ func TestParseCodecMappings(t *testing.T) {
 		{[]string{"vp9:h264:av1"}, "", nil, false},
 		{[]string{"bad"}, "", nil, false},
 		{[]string{"zz_h264:hevc"}, "", nil, false},
+
+		// A "?" with nothing to encode to, or not at the end.
+		{[]string{"copy?"}, "", nil, false},
+		{[]string{"none?"}, "", nil, false},
+		{[]string{"?"}, "", nil, false},
+		{[]string{"h264:copy?"}, "", nil, false},
+		{[]string{"h264:none?"}, "", nil, false},
+		{[]string{"h264:?"}, "", nil, false},
+		{[]string{"av1[720+]?"}, "", nil, false},
+		{[]string{"lc_h264?"}, "", nil, false},
+		{[]string{"h264?:av1"}, "", nil, false},
+		{[]string{"h264:av1??"}, "", nil, false},
+
+		// The same source with and without a "?".
+		{[]string{"av1", "av1?"}, "", nil, false},
+		{[]string{"h264:av1", "h264:av1?"}, "", nil, false},
+		{[]string{"h264[720-1080]:av1?", "h264[1080]:av1"}, "", nil, false},
 	}
 
 	for _, tt := range tests {
@@ -140,8 +185,8 @@ func TestParseCodecMappings(t *testing.T) {
 			t.Errorf("ParseCodecMappings(%q) error = %v, want ok %v", tt.in, err, tt.ok)
 			continue
 		}
-		if all != tt.wantAll || !maps.Equal(pairs, tt.wantPairs) {
-			t.Errorf("ParseCodecMappings(%q) = (%q, %v), want (%q, %v)", tt.in, all, pairs, tt.wantAll, tt.wantPairs)
+		if got := targetsAsWritten(pairs); asWritten(all) != tt.wantAll || !maps.Equal(got, tt.wantPairs) {
+			t.Errorf("ParseCodecMappings(%q) = (%q, %v), want (%q, %v)", tt.in, asWritten(all), got, tt.wantAll, tt.wantPairs)
 		}
 	}
 }
@@ -159,6 +204,8 @@ func TestParseAudioCodecMappings(t *testing.T) {
 		{"aac:pcm_s16le", "", map[sharedmodels.FromCodec]string{sharedmodels.NewFromCodec(sharedconsts.ACodecAAC, ""): sharedconsts.ACodecPCM}},
 		{"lc_pcm_s16le:aac", "", map[sharedmodels.FromCodec]string{sharedmodels.NewFromCodec(sharedconsts.ACodecPCM, low): sharedconsts.ACodecAAC}},
 		{"lc_aac:opus", "", map[sharedmodels.FromCodec]string{sharedmodels.NewFromCodec(sharedconsts.ACodecAAC, low): sharedconsts.ACodecOpus}},
+		{"opus?", "opus?", map[sharedmodels.FromCodec]string{}},
+		{"lc_aac:opus?", "", map[sharedmodels.FromCodec]string{sharedmodels.NewFromCodec(sharedconsts.ACodecAAC, low): "opus?"}},
 	}
 
 	for _, tt := range tests {
@@ -167,8 +214,8 @@ func TestParseAudioCodecMappings(t *testing.T) {
 			t.Errorf("ParseAudioCodecMappings(%q) error = %v", tt.in, err)
 			continue
 		}
-		if all != tt.wantAll || !maps.Equal(pairs, tt.wantPairs) {
-			t.Errorf("ParseAudioCodecMappings(%q) = (%q, %v), want (%q, %v)", tt.in, all, pairs, tt.wantAll, tt.wantPairs)
+		if got := targetsAsWritten(pairs); asWritten(all) != tt.wantAll || !maps.Equal(got, tt.wantPairs) {
+			t.Errorf("ParseAudioCodecMappings(%q) = (%q, %v), want (%q, %v)", tt.in, asWritten(all), got, tt.wantAll, tt.wantPairs)
 		}
 	}
 
@@ -183,7 +230,7 @@ func TestParseAudioCodecMappings(t *testing.T) {
 // TestCodecFor tests the entry naming the most about a video wins: its codec first, then its compression level, then its resolution.
 func TestCodecFor(t *testing.T) {
 	plain, pairs, err := ParseCodecMappings([]string{
-		"copy", "[720+]:av1", "h264:hevc", "h264[1080]:vp9", "lc_h264:mpeg2", "lc_h264[2160]:h264", "vp9:none",
+		"copy", "[720+]:av1", "h264:hevc", "h264[1080]:vp9", "lc_h264:mpeg2", "lc_h264[2160]:h264", "vp9:none", "vp8:av1?",
 	}, sharedvalidation.ValidateVideoCodec)
 	if err != nil {
 		t.Fatal(err)
@@ -206,13 +253,14 @@ func TestCodecFor(t *testing.T) {
 		{"codec only", video("h264", high, 480), "hevc", true},
 		{"codec beats a resolution entry", video("h264", "", 2160), "hevc", true},
 		{"a pair to nothing still names the codec", video("vp9", "", 1080), "", true},
+		{"a pair encoding only if that saves space", video("vp8", "", 1080), "av1?", true},
 		{"resolution entry", video("av1", "", 1080), "av1", false},
 		{"below every resolution entry", video("av1", "", 480), "copy", false},
 		{"size unknown", video("mpeg4", "", 0), "copy", false},
 	} {
 		to, pair := CodecFor(c.video, plain, pairs)
-		if to != c.wantTo || pair != c.wantPair {
-			t.Errorf("%s: got %q, pair %t; want %q, pair %t", c.name, to, pair, c.wantTo, c.wantPair)
+		if asWritten(to) != c.wantTo || pair != c.wantPair {
+			t.Errorf("%s: got %q, pair %t; want %q, pair %t", c.name, asWritten(to), pair, c.wantTo, c.wantPair)
 		}
 	}
 }

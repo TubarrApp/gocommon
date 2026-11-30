@@ -67,3 +67,16 @@ func ValidateTranscodeQuality(codec, q string) (string, error) {
 
 	return strconv.FormatInt(qNum, 10), nil
 }
+
+// ValidateTranscodeMinSaving returns a minimum saving as a whole percent from 0 to 99, e.g. "25" from "25%", blank for none.
+func ValidateTranscodeMinSaving(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", nil
+	}
+	n, err := strconv.Atoi(strings.TrimSpace(strings.TrimSuffix(s, "%")))
+	if err != nil || n < 0 || n > 99 {
+		return "", fmt.Errorf("minimum saving should be a whole percent from 0 to 99, got %q", s)
+	}
+	return strconv.Itoa(n), nil
+}

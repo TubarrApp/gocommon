@@ -29,6 +29,9 @@ const (
 // minBitrate is the lowest target bitrate taken, in bits per second, as encoders can write no frames at all below it.
 const minBitrate = 1000
 
+// ifSmallerNoEncodeError is the error for a "?" on a codec entry that encodes nothing.
+const ifSmallerNoEncodeError = "%q can't save space, as it encodes nothing: remove the ? or name a codec to encode to"
+
 // EncoderOnlyOption reports the first option in args that Metarr only sets when encoding (-crf, -pix_fmt, -vf, -filter:v, -pass or -b:v).
 func EncoderOnlyOption(args []string) (option string, found bool) {
 	for _, arg := range args {
@@ -313,27 +316,32 @@ func parseResolutionTier(s string) (int, error) {
 
 // ParseCodecMappings splits codec entries into one plain codec for everything else and "from:to" pairs, keyed by source
 // codec, compression level and resolution tier. A resolution covering several tiers gives a pair for each, and an entry
-// naming only a resolution, e.g. "[720+]:av1", has no source codec.
+// naming only a resolution, e.g. "[720+]:av1", has no source codec. A "?" after an entry's target, e.g. "h264:av1?",
+// encodes only if samples show it saves enough space.
 //
 // Names are normalized by validate, and order doesn't matter: [CodecFor] picks the entry naming the most about a video.
 //
 // Pass in [sharedvalidation.ValidateVideoCodec] or [sharedvalidation.ValidateAudioCodec].
-func ParseCodecMappings(entries []string, validate func(string) (string, error)) (allTo string, pairs map[sharedmodels.FromCodec]string, err error) {
-	pairs = make(map[sharedmodels.FromCodec]string, len(entries))
+func ParseCodecMappings(entries []string, validate func(string) (string, error)) (allTo sharedmodels.ToCodec, pairs map[sharedmodels.FromCodec]sharedmodels.ToCodec, err error) {
+	pairs = make(map[sharedmodels.FromCodec]sharedmodels.ToCodec, len(entries))
 	namedBy := make(map[sharedmodels.FromCodec]string, len(entries)) // The entry naming each pair, for errors.
+	var plainEntry string                                            // The entry naming the plain codec, for errors.
 
 	for _, e := range entries {
-		if e == "" {
+		if strings.TrimSpace(e) == "" {
 			continue
 		}
 
+		// Take off a "?", which comes after the target.
+		entry, ifSmaller := strings.CutSuffix(strings.TrimSpace(e), "?")
+
 		// Split on ':' to separate 'from' and 'to' codec portion.
-		from, to, isPair := strings.Cut(e, ":")
+		from, to, isPair := strings.Cut(entry, ":")
 		if from == "" {
 			if !isPair {
-				return "", nil, fmt.Errorf("codec sent in empty (%q)", e)
+				return sharedmodels.ToCodec{}, nil, fmt.Errorf("codec sent in empty (%q)", e)
 			}
-			return "", nil, fmt.Errorf("'from' codec sent in empty in string %s:%s", from, to)
+			return sharedmodels.ToCodec{}, nil, fmt.Errorf("'from' codec sent in empty in string %s:%s", from, to)
 		}
 
 		// Take off a resolution, e.g. 720p and up from "av1[720+]".
@@ -342,10 +350,10 @@ func ParseCodecMappings(entries []string, validate func(string) (string, error))
 		var saved string
 		if hasResolution {
 			if tiers, saved, err = parseResolutions(resolution); err != nil {
-				return "", nil, fmt.Errorf("invalid resolution in %q: %w", e, err)
+				return sharedmodels.ToCodec{}, nil, fmt.Errorf("invalid resolution in %q: %w", e, err)
 			}
 			if !isPair {
-				return "", nil, fmt.Errorf("%q has a resolution but no codec to encode to, e.g. [%s]:%s", e, saved, cmp.Or(strings.TrimSpace(from), sharedconsts.VCodecAV1))
+				return sharedmodels.ToCodec{}, nil, fmt.Errorf("%q has a resolution but no codec to encode to, e.g. [%s]:%s", e, saved, cmp.Or(strings.TrimSpace(from), sharedconsts.VCodecAV1))
 			}
 		}
 
@@ -353,42 +361,51 @@ func ParseCodecMappings(entries []string, validate func(string) (string, error))
 		var fromCodec sharedmodels.FromCodec
 		if strings.TrimSpace(from) != "" {
 			if fromCodec, err = validateFromCodec(from, validate); err != nil {
-				return "", nil, err
+				return sharedmodels.ToCodec{}, nil, err
 			}
 
 			// Passed in validation function (video or audio codec name validator).
 			if fromCodec.Codec, err = validate(fromCodec.Codec); err != nil {
-				return "", nil, err
+				return sharedmodels.ToCodec{}, nil, err
 			}
 		}
 
 		// Plain codec, only one allowed.
 		if !isPair {
 			if fromCodec.Compression != sharedconsts.CompressionBlank {
-				return "", nil, fmt.Errorf("%q has a compression level but nothing to transcode to, e.g. %s:hevc", e, e)
+				return sharedmodels.ToCodec{}, nil, fmt.Errorf("%q has a compression level but nothing to transcode to, e.g. %s:hevc", e, entry)
 			}
-			if allTo != "" && fromCodec.Codec != "" && fromCodec.Codec != allTo {
-				return "", nil, fmt.Errorf("more than one plain codec (%q and %q), keep only one", allTo, fromCodec.Codec)
+			if ifSmaller && (fromCodec.Codec == "" || fromCodec.Codec == sharedconsts.CodecCopy) {
+				return sharedmodels.ToCodec{}, nil, fmt.Errorf(ifSmallerNoEncodeError, e)
+			}
+			plain := sharedmodels.ToCodec{Codec: fromCodec.Codec, IfSmaller: ifSmaller}
+			if allTo.Codec != "" && fromCodec.Codec != "" && plain != allTo {
+				return sharedmodels.ToCodec{}, nil, fmt.Errorf("more than one plain codec (%q and %q), keep only one", plainEntry, e)
 			}
 			if fromCodec.Codec != "" {
-				allTo = fromCodec.Codec
+				allTo = plain
+				plainEntry = e
 			}
 			continue
 		}
 
 		// Pair, which only leaves out the source codec when it names a resolution.
 		if fromCodec.Codec == "" && !hasResolution {
-			return "", nil, fmt.Errorf("codec pair %q has no source codec", e)
+			return sharedmodels.ToCodec{}, nil, fmt.Errorf("codec pair %q has no source codec", e)
 		}
 		if fromCodec.Codec == "" && fromCodec.Compression != sharedconsts.CompressionBlank {
-			return "", nil, fmt.Errorf("%q has a compression level but no source codec, e.g. lc_h264[%s]:%s", e, saved, to)
+			return sharedmodels.ToCodec{}, nil, fmt.Errorf("%q has a compression level but no source codec, e.g. lc_h264[%s]:%s", e, saved, to)
 		}
 		if strings.Contains(to, "[") {
-			return "", nil, fmt.Errorf("%q has a resolution after ':', where it should go on the source, e.g. h264[720+]:hevc", e)
+			return sharedmodels.ToCodec{}, nil, fmt.Errorf("%q has a resolution after ':', where it should go on the source, e.g. h264[720+]:hevc", e)
 		}
 		if to, err = validate(to); err != nil {
-			return "", nil, err
+			return sharedmodels.ToCodec{}, nil, err
 		}
+		if ifSmaller && (to == "" || to == sharedconsts.CodecCopy) {
+			return sharedmodels.ToCodec{}, nil, fmt.Errorf(ifSmallerNoEncodeError, e)
+		}
+		target := sharedmodels.ToCodec{Codec: to, IfSmaller: ifSmaller}
 
 		// A resolution gives a pair for each tier it covers.
 		froms := []sharedmodels.FromCodec{fromCodec}
@@ -402,13 +419,13 @@ func ParseCodecMappings(entries []string, validate func(string) (string, error))
 
 		// Each source named once.
 		for _, key := range froms {
-			if prev, ok := pairs[key]; ok && prev != to {
+			if prev, ok := pairs[key]; ok && prev != target {
 				if key.Resolution != 0 {
-					return "", nil, fmt.Errorf("%q and %q both cover %dp, keep only one", namedBy[key], e, key.Resolution)
+					return sharedmodels.ToCodec{}, nil, fmt.Errorf("%q and %q both cover %dp, keep only one", namedBy[key], e, key.Resolution)
 				}
-				return "", nil, fmt.Errorf("source codec %q is named more than once (%q and %q), keep only one", from, prev, to)
+				return sharedmodels.ToCodec{}, nil, fmt.Errorf("source codec %q is named more than once (%q and %q), keep only one", from, namedBy[key], e)
 			}
-			pairs[key] = to
+			pairs[key] = target
 			namedBy[key] = e
 		}
 	}
@@ -416,10 +433,10 @@ func ParseCodecMappings(entries []string, validate func(string) (string, error))
 }
 
 // ParseAudioCodecMappings parses audio codec entries as [ParseCodecMappings] does, refusing a resolution, as that's for video.
-func ParseAudioCodecMappings(entries []string) (allTo string, pairs map[sharedmodels.FromCodec]string, err error) {
+func ParseAudioCodecMappings(entries []string) (allTo sharedmodels.ToCodec, pairs map[sharedmodels.FromCodec]sharedmodels.ToCodec, err error) {
 	for _, e := range entries {
 		if strings.Contains(e, "[") {
-			return "", nil, fmt.Errorf("audio codec entries can't go by video resolution, remove the [ ] from %q", e)
+			return sharedmodels.ToCodec{}, nil, fmt.Errorf("audio codec entries can't go by video resolution, remove the [ ] from %q", e)
 		}
 	}
 	return ParseCodecMappings(entries, sharedvalidation.ValidateAudioCodec)
@@ -427,7 +444,7 @@ func ParseAudioCodecMappings(entries []string) (allTo string, pairs map[sharedmo
 
 // CodecFor returns the codec entries' target for a video, and whether the entry names its codec, as a pair does. The
 // entry naming the most about the video wins: its codec counting first, then its compression level, then its resolution.
-func CodecFor(video sharedmodels.FromCodec, plain string, pairs map[sharedmodels.FromCodec]string) (to string, pair bool) {
+func CodecFor(video sharedmodels.FromCodec, plain sharedmodels.ToCodec, pairs map[sharedmodels.FromCodec]sharedmodels.ToCodec) (to sharedmodels.ToCodec, pair bool) {
 	// Pairs naming the video's codec, most specific first.
 	if video.Codec != "" {
 		for _, from := range []sharedmodels.FromCodec{

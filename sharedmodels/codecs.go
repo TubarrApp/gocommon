@@ -10,6 +10,12 @@ type FromCodec struct {
 	Resolution  int // Resolution tier by the shorter side, e.g. 1080, 0 for any.
 }
 
+// ToCodec holds a codec entry's target, e.g. av1 from "h264:av1?".
+type ToCodec struct {
+	Codec     string
+	IfSmaller bool // From a "?" after the codec: encode only if samples show it saves enough space.
+}
+
 // EncoderArgs holds a target codec's encoder args, with the ones Metarr converts for GPU encoders taken out.
 type EncoderArgs struct {
 	Quality     string   // From -crf.

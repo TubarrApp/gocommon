@@ -64,14 +64,19 @@ func ValidateEncoderArgsUsed(codec string, args sharedmodels.EncoderArgs) error 
 }
 
 // ValidateEncoderArgsCanRun returns an error if a codec's encoder args can never run, as it's copied and nothing encodes to it.
-func ValidateEncoderArgsCanRun(codec, plainCodec string, pairs map[sharedmodels.FromCodec]string, outputExt string) error {
-	if plainCodec == codec || slices.Contains(slices.Collect(maps.Values(pairs)), codec) {
+func ValidateEncoderArgsCanRun(codec string, plain sharedmodels.ToCodec, pairs map[sharedmodels.FromCodec]sharedmodels.ToCodec, outputExt string) error {
+	if plain.Codec == codec {
 		return nil
+	}
+	for _, to := range pairs {
+		if to.Codec == codec {
+			return nil
+		}
 	}
 
 	// With no plain codec, a container that can't hold a stream could still choose this codec for it.
 	ownPair := pairs[sharedmodels.NewFromCodec(codec, sharedconsts.CompressionBlank)]
-	if plainCodec == sharedconsts.CodecCopy || (ownPair == sharedconsts.CodecCopy && (plainCodec != "" || keepsContainer(outputExt))) {
+	if plain.Codec == sharedconsts.CodecCopy || (ownPair.Codec == sharedconsts.CodecCopy && (plain.Codec != "" || keepsContainer(outputExt))) {
 		return fmt.Errorf("%s encoder args do nothing, as %s is copied and nothing is encoded to it, remove the line", codec, codec)
 	}
 	return nil
