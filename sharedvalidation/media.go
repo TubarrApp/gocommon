@@ -2,6 +2,7 @@ package sharedvalidation
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 
@@ -79,4 +80,17 @@ func ValidateTranscodeMinSaving(s string) (string, error) {
 		return "", fmt.Errorf("minimum saving should be a whole percent from 0 to 99, got %q", s)
 	}
 	return strconv.Itoa(n), nil
+}
+
+// ValidateTranscodeMinVMAF returns a minimum VMAF score from 0 to 100, e.g. "93.5", blank for none.
+func ValidateTranscodeMinVMAF(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", nil
+	}
+	score, err := strconv.ParseFloat(s, 64)
+	if err != nil || math.IsNaN(score) || score < 0 || score > 100 {
+		return "", fmt.Errorf("minimum VMAF should be a score from 0 to 100, got %q", s)
+	}
+	return strconv.FormatFloat(score, 'f', -1, 64), nil
 }

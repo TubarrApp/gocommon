@@ -547,6 +547,20 @@ func TestValidateTranscodeMinSaving(t *testing.T) {
 	}
 }
 
+// TestValidateTranscodeMinVMAF tests a minimum VMAF is a score from 0 to 100, saved without trailing zeros.
+func TestValidateTranscodeMinVMAF(t *testing.T) {
+	for in, want := range map[string]string{"": "", " ": "", "95": "95", " 93.50 ": "93.5", "0": "0", "100": "100"} {
+		if got, err := ValidateTranscodeMinVMAF(in); err != nil || got != want {
+			t.Errorf("ValidateTranscodeMinVMAF(%q) = %q, %v; want %q", in, got, err, want)
+		}
+	}
+	for _, in := range []string{"100.1", "-1", "abc", "NaN", "Inf", "95%"} {
+		if got, err := ValidateTranscodeMinVMAF(in); err == nil {
+			t.Errorf("ValidateTranscodeMinVMAF(%q) = %q, want an error", in, got)
+		}
+	}
+}
+
 func TestValidateConcurrencyLimit(t *testing.T) {
 	if ValidateConcurrencyLimit(0) != 1 {
 		t.Errorf("expected 1")
