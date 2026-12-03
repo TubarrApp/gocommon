@@ -49,6 +49,14 @@ var RenameAlias = map[string]string{
 	"underscoring": RenameUnderscores,
 }
 
+// Metadata files to delete once a video is processed (keep deletes none).
+const (
+	MetaPurgeKeep = "keep"
+	MetaPurgeAll  = "all"
+	MetaPurgeJSON = "json"
+	MetaPurgeNFO  = "nfo"
+)
+
 // Accepted uploaded image extensions.
 const (
 	ITypeGIF  = "gif"

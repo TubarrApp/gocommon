@@ -112,6 +112,7 @@ func abbreviatesBlockedOption(option string, blockList map[string]struct{}) bool
 
 // GPU acceleration type constants.
 const (
+	AccelTypeNone         = "none"
 	AccelTypeAuto         = "auto"
 	AccelTypeAMF          = "amf"
 	AccelTypeCuda         = "cuda"
