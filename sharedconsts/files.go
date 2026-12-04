@@ -63,6 +63,7 @@ const (
 	ITypeJPG  = "jpg"
 	ITypeJPEG = "jpeg"
 	ITypePNG  = "png"
+	ITypeWEBP = "webp"
 )
 
 // ImageTypes holds a lookup map for accepted image types.
@@ -71,6 +72,15 @@ var ImageUploadTypes = map[string]bool{
 	ITypeJPG:  true,
 	ITypeJPEG: true,
 	ITypePNG:  true,
+	ITypeWEBP: true,
+}
+
+// ThumbnailExts maps the content types of images a thumbnail can be to their file extensions.
+var ThumbnailExts = map[string]string{
+	"image/gif":  ".gif",
+	"image/jpeg": ".jpg",
+	"image/png":  ".png",
+	"image/webp": ".webp",
 }
 
 // Maximums for uploaded images.

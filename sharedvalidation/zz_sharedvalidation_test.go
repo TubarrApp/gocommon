@@ -399,6 +399,12 @@ func TestValidateDirectory(t *testing.T) {
 		t.Errorf("expected template detection and fail")
 	}
 
+	// A stray delimiter, which the template parsers refuse.
+	strayTemplateTmp := filepath.Join(os.TempDir(), "a}}b", "{{year}}")
+	if hasTemplating, _, err := ValidateDirectory(strayTemplateTmp, false, sharedtemplates.AllTemplatesMap); !hasTemplating || err == nil {
+		t.Errorf("expected a stray delimiter to fail")
+	}
+
 	// Empty directory.
 	if _, _, err := ValidateDirectory("", false, sharedtemplates.AllTemplatesMap); err == nil {
 		t.Errorf("expected error for empty directory")
@@ -452,6 +458,42 @@ func TestValidateFile(t *testing.T) {
 	// File should now exist.
 	if _, _, err := ValidateFile(tmp, false, sharedtemplates.AllTemplatesMap); err != nil {
 		t.Errorf("unexpected error: %v", err)
+	}
+}
+
+func TestIsHTTPURL(t *testing.T) {
+	for s, want := range map[string]bool{
+		"https://example.com/a.jpg": true,
+		"http://example.com":        true,
+		"HTTPS://example.com":       true,
+		"ftp://example.com/a.jpg":   false,
+		"https://":                  false,
+		"/home/user/a.jpg":          false,
+		"example.com/a.jpg":         false,
+		"https://exa mple.com/%zz":  false,
+		"":                          false,
+	} {
+		if got := IsHTTPURL(s); got != want {
+			t.Errorf("IsHTTPURL(%q) = %t, want %t", s, got, want)
+		}
+	}
+}
+
+func TestValidateThumbnail(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "thumb.jpg")
+	if err := os.WriteFile(file, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for in, ok := range map[string]bool{
+		"https://example.com/a.jpg":       true,
+		file:                              true,
+		dir:                               false, // Not a file.
+		filepath.Join(dir, "missing.jpg"): false,
+	} {
+		if err := ValidateThumbnail(in); (err == nil) != ok {
+			t.Errorf("ValidateThumbnail(%q) = %v, want ok %t", in, err, ok)
+		}
 	}
 }
 

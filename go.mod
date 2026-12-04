@@ -7,6 +7,7 @@ require (
 	github.com/mattn/go-shellwords v1.0.16
 	github.com/rs/zerolog v1.34.0
 	github.com/spf13/viper v1.21.0
+	golang.org/x/image v0.47.0
 	gopkg.in/natefinch/lumberjack.v2 v2.2.1
 )
 

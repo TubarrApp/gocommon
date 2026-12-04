@@ -688,6 +688,44 @@ func FuzzRegexReplaceRoundTrip(f *testing.F) {
 	})
 }
 
+// ******************************** Metarr ********************************************************************************************
+
+// TestParseMetarrProgress tests Metarr's progress lines are read, with -1 for an unknown percentage or ETA, and others ignored.
+func TestParseMetarrProgress(t *testing.T) {
+	tests := []struct {
+		line string
+		want sharedmodels.MetarrProgress
+		ok   bool
+	}{
+		{"metarr progress: pct=25.0 frame=120 fps=29.9 speed=1.52x eta=95", sharedmodels.MetarrProgress{Percent: 25, Frame: 120, FPS: 29.9, Speed: "1.52x", ETA: 95}, true},
+		{"metarr progress: pct=-1.0 frame=200 fps=30.0 speed= eta=-1", sharedmodels.MetarrProgress{Percent: -1, Frame: 200, FPS: 30, ETA: -1}, true},
+		{"metarr progress: pct=10.0 frame=5 fps=1.0 speed=1x", sharedmodels.MetarrProgress{Percent: 10, Frame: 5, FPS: 1, Speed: "1x", ETA: -1}, true},
+		{"metarr progress: pct=40.0 frame=50 fps=25.0 speed=2x eta=12 pass=2 passes=3",
+			sharedmodels.MetarrProgress{Percent: 40, Frame: 50, FPS: 25, Speed: "2x", ETA: 12, Pass: 2, Passes: 3}, true},
+		{"final video path: /videos/a.mp4", sharedmodels.MetarrProgress{}, false},
+	}
+	for _, tt := range tests {
+		got, ok := sharedparsing.ParseMetarrProgress(tt.line)
+		if ok != tt.ok || got != tt.want {
+			t.Errorf("ParseMetarrProgress(%q) = %+v, %t; want %+v, %t", tt.line, got, ok, tt.want, tt.ok)
+		}
+	}
+}
+
+// TestMetarrProgressRoundTrip tests the line Metarr prints for its progress reads back as the same progress.
+func TestMetarrProgressRoundTrip(t *testing.T) {
+	for _, want := range []sharedmodels.MetarrProgress{
+		{Percent: 37.5, Frame: 1234, FPS: 59.9, Speed: "1.25x", ETA: 80, Pass: 1, Passes: 2},
+		{Percent: -1, Frame: 10, FPS: 2.5, ETA: -1, Pass: 1, Passes: 1},
+		{Percent: 100, Frame: 9000, FPS: 30, Speed: "3x", Pass: 2, Passes: 2},
+	} {
+		line := want.Line()
+		if got, ok := sharedparsing.ParseMetarrProgress(line); !ok || got != want {
+			t.Errorf("ParseMetarrProgress(%q) = %+v, %t; want %+v", line, got, ok, want)
+		}
+	}
+}
+
 // ******************************** Ops ***********************************************************************************************
 
 func TestParseMetaOps(t *testing.T) {

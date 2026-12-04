@@ -17,6 +17,12 @@ func init() {
 	ChannelOutputDirectoryTemplateTags[ChannelOutputDirectory] = struct{}{}
 }
 
+// Delimiters around a template tag.
+const (
+	OpenTag  = "{{"
+	CloseTag = "}}"
+)
+
 // Template tags for channel elements.
 const (
 	ChannelID                 = "channel_id"
@@ -60,6 +66,40 @@ var TagDirectives = map[string]map[string]struct{}{
 func ParseTag(tag string) (name, directive string) {
 	name, directive, _ = strings.Cut(strings.ToLower(strings.TrimSpace(tag)), ":")
 	return strings.TrimSpace(name), strings.TrimSpace(directive)
+}
+
+// Part is a run of plain text in a templated string, or the text inside one of its tags.
+type Part struct {
+	Text  string
+	IsTag bool
+}
+
+// Split splits s into plain text and tags, each tag ending at the first "}}" after its "{{". A "{{" with no "}}" after it
+// stays plain text. stray reports a "{{" or "}}" outside a tag, or a "{{" inside one.
+func Split(s string) (parts []Part, stray bool) {
+	for {
+		before, rest, found := strings.Cut(s, OpenTag)
+		if !found {
+			break
+		}
+		tag, after, found := strings.Cut(rest, CloseTag)
+		if !found {
+			break
+		}
+		if before != "" {
+			parts = append(parts, Part{Text: before})
+		}
+		parts = append(parts, Part{Text: tag, IsTag: true})
+		stray = stray || strings.Contains(before, CloseTag) || strings.Contains(tag, OpenTag)
+		s = after
+	}
+
+	// The rest has no complete tag.
+	if s != "" {
+		parts = append(parts, Part{Text: s})
+	}
+	stray = stray || strings.Contains(s, OpenTag) || strings.Contains(s, CloseTag)
+	return parts, stray
 }
 
 // ValidTag reports whether a tag's name is in templateMap and its directive, if any, is one the tag accepts.

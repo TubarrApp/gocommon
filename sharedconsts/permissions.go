@@ -11,7 +11,8 @@ const (
 	PermsGenericDir os.FileMode = 0o777
 
 	// Shared files.
-	PermsLogFile os.FileMode = 0o666
+	PermsImageFile os.FileMode = 0o666
+	PermsLogFile   os.FileMode = 0o666
 
 	// Private directories and files (may contain sensitive data).
 	PermsHomeProgDir os.FileMode = 0o700

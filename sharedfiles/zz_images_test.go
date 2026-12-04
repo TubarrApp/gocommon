@@ -2,6 +2,7 @@ package sharedfiles
 
 import (
 	"bytes"
+	"encoding/base64"
 	"image"
 	"image/color"
 	"image/gif"
@@ -127,6 +128,40 @@ func TestSanitizeImage(t *testing.T) {
 				t.Errorf("output format = %q, want %q", gotFormat, format)
 			}
 		})
+	}
+}
+
+// TestSanitizeWebP tests WebP images become JPEG, or PNG when they have transparency, and animated ones are refused.
+func TestSanitizeWebP(t *testing.T) {
+	tests := []struct {
+		name string
+		webp string // Base64.
+		want string // Output format, "" for an error.
+	}{
+		{"lossy", "UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA", "jpeg"},
+		{"transparent lossless", "UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA==", "png"},
+		{"lossy with alpha", "UklGRkoAAABXRUJQVlA4WAoAAAAQAAAAAAAAAAAAQUxQSAwAAAARBxAR/Q9ERP8DAABWUDggGAAAABQBAJ0BKgEAAQAAAP4AAA3AAP7mtQAAAA==", "png"},
+		{"animated", "UklGRlIAAABXRUJQVlA4WAoAAAASAAAAAAAAAAAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAAAAAAAAGQAAABWUDhMDQAAAC8AAAAQBxAREYiI/gcA", ""},
+	}
+	for _, tt := range tests {
+		data, err := base64.StdEncoding.DecodeString(tt.webp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := SanitizeUploadedImage(data, "webp")
+		if tt.want == "" {
+			if err == nil {
+				t.Errorf("%s: SanitizeUploadedImage() succeeded, want an error", tt.name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: SanitizeUploadedImage() error = %v", tt.name, err)
+			continue
+		}
+		if _, format, err := image.Decode(bytes.NewReader(got)); err != nil || format != tt.want {
+			t.Errorf("%s: output format = %q, %v, want %q", tt.name, format, err, tt.want)
+		}
 	}
 }
 

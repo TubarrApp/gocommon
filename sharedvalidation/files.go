@@ -4,6 +4,7 @@ package sharedvalidation
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,6 +104,30 @@ func ValidateFile(path string, createIfNotFound bool, templateMap map[string]str
 	return false, fileInfo, err
 }
 
+// IsHTTPURL reports whether s is an absolute http(s) URL with a host.
+func IsHTTPURL(s string) bool {
+	u, err := url.Parse(s)
+	if err != nil || u == nil {
+		return false
+	}
+	return (u.Scheme == "http" || u.Scheme == "https") && u.Host != ""
+}
+
+// ValidateThumbnail checks a thumbnail is an http(s) URL or an existing file.
+func ValidateThumbnail(t string) error {
+	if IsHTTPURL(t) {
+		return nil
+	}
+	info, err := os.Stat(t)
+	if err != nil {
+		return fmt.Errorf("%q is neither an http(s) URL nor a readable file: %w", t, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%q is not a file", t)
+	}
+	return nil
+}
+
 // GetRenameFlag maps aliases from input if needed.
 func GetRenameFlag(f string) (validRenameFlag string) {
 	if f == "" {
@@ -130,7 +155,7 @@ func GetRenameFlag(f string) (validRenameFlag string) {
 
 // checkTemplateTags checks if the input string contains template elements.
 func checkTemplateTags(s string, templateMap map[string]struct{}) (hasTemplating bool, err error) {
-	if strings.Contains(s, "{{") && strings.Contains(s, "}}") {
+	if strings.Contains(s, sharedtemplates.OpenTag) && strings.Contains(s, sharedtemplates.CloseTag) {
 
 		// Check all template tags for validity.
 		allValid := checkAllTemplateTags(s, templateMap)
@@ -142,32 +167,16 @@ func checkTemplateTags(s string, templateMap map[string]struct{}) (hasTemplating
 	return false, nil
 }
 
-// checkAllTemplateTags recursively checks template tags in string.
+// checkAllTemplateTags reports whether every template tag in s is in templateMap, with no stray delimiters.
 func checkAllTemplateTags(s string, templateMap map[string]struct{}) bool {
-	for {
-		// Start tag index.
-		start := strings.Index(s, "{{")
-		if start == -1 {
-			return true
-		}
-
-		// End tag index.
-		end := strings.Index(s[start:], "}}")
-		if end == -1 {
-			return false
-		}
-
-		// Check index safety.
-		endAbs := start + end
-		if start+end+2 > len(s) { // would slice past the string.
-			return false
-		}
-
-		// Extract tag, compare against map (normalized as the template parsers do).
-		if !sharedtemplates.ValidTag(s[start+2:endAbs], templateMap) {
-			return false
-		}
-
-		s = s[endAbs+2:]
+	parts, stray := sharedtemplates.Split(s)
+	if stray {
+		return false
 	}
+	for _, p := range parts {
+		if p.IsTag && !sharedtemplates.ValidTag(p.Text, templateMap) {
+			return false
+		}
+	}
+	return true
 }

@@ -9,9 +9,11 @@ import (
 	"image/png"
 
 	"github.com/TubarrApp/gocommon/sharedconsts"
+	_ "golang.org/x/image/webp" // Lets image.Decode read WebP.
 )
 
-// SanitizeUploadedImage decodes, validates, and re-encodes an image as GIF, JPEG or PNG.
+// SanitizeUploadedImage decodes, validates, and re-encodes an image as GIF, JPEG or PNG. WebP can't be written, so a
+// WebP becomes a JPEG, or a PNG if it has transparency.
 func SanitizeUploadedImage(data []byte, formatExt string) ([]byte, error) {
 	// Check the output format.
 	if !sharedconsts.ImageUploadTypes[formatExt] {
@@ -56,6 +58,12 @@ func SanitizeUploadedImage(data []byte, formatExt string) ([]byte, error) {
 		err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90})
 	case sharedconsts.ITypePNG:
 		err = png.Encode(&buf, img)
+	case sharedconsts.ITypeWEBP:
+		if o, ok := img.(interface{ Opaque() bool }); ok && o.Opaque() {
+			err = jpeg.Encode(&buf, img, &jpeg.Options{Quality: 90})
+		} else {
+			err = png.Encode(&buf, img)
+		}
 	default:
 		return nil, fmt.Errorf("unsupported output image format %q", format)
 	}
