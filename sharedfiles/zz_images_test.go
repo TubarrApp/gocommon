@@ -165,6 +165,58 @@ func TestSanitizeWebP(t *testing.T) {
 	}
 }
 
+// TestToJPEGOrPNG tests JPEG and PNG pass through unchanged, GIF and WebP become JPEG, or PNG with transparency, and
+// what can't be decoded is refused.
+func TestToJPEGOrPNG(t *testing.T) {
+	webp := func(b64 string) []byte {
+		data, err := base64.StdEncoding.DecodeString(b64)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return data
+	}
+	var transparentGIF bytes.Buffer
+	pal := image.NewPaletted(image.Rect(0, 0, 2, 2), color.Palette{color.Transparent, color.RGBA{R: 255, A: 255}})
+	pal.SetColorIndex(1, 1, 1)
+	if err := gif.Encode(&transparentGIF, pal, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name string
+		data []byte
+		want string // Output format, "" for an error.
+	}{
+		{"jpeg", encodeTestImage(t, "jpeg"), "jpeg"},
+		{"png", encodeTestImage(t, "png"), "png"},
+		{"opaque gif", encodeTestImage(t, "gif"), "jpeg"},
+		{"transparent gif", transparentGIF.Bytes(), "png"},
+		{"lossy webp", webp("UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA"), "jpeg"},
+		{"transparent webp", webp("UklGRhoAAABXRUJQVlA4TA0AAAAvAAAAEAcQERGIiP4HAA=="), "png"},
+		{"animated webp", webp("UklGRlIAAABXRUJQVlA4WAoAAAASAAAAAAAAAAAAQU5JTQYAAAD/////AABBTk1GJgAAAAAAAAAAAAAAAAAAAGQAAABWUDhMDQAAAC8AAAAQBxAREYiI/gcA"), ""},
+		{"not an image", []byte("hello"), ""},
+	}
+	for _, tt := range tests {
+		got, err := ToJPEGOrPNG(tt.data)
+		if tt.want == "" {
+			if err == nil {
+				t.Errorf("%s: ToJPEGOrPNG() succeeded, want an error", tt.name)
+			}
+			continue
+		}
+		if err != nil {
+			t.Errorf("%s: ToJPEGOrPNG() error = %v", tt.name, err)
+			continue
+		}
+		if _, format, err := image.Decode(bytes.NewReader(got)); err != nil || format != tt.want {
+			t.Errorf("%s: output format = %q, %v, want %q", tt.name, format, err, tt.want)
+		}
+		if (tt.name == "jpeg" || tt.name == "png") && !bytes.Equal(got, tt.data) {
+			t.Errorf("%s: ToJPEGOrPNG() changed an image it should pass through", tt.name)
+		}
+	}
+}
+
 // encodeTestImage encodes an image for test purposes.
 func encodeTestImage(t *testing.T, format string) []byte {
 	t.Helper()
